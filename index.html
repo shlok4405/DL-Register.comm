@@ -347,7 +347,7 @@
 
     <!-- FILTER SECTION -->
     <div class="filter-box">
-      <label style="color: #0b3c5d;"><strong>🔍 Advanced Register Search & Filters:</strong> <span style="font-size: 12px; color: #666; font-weight: normal;">(Default showing last 7 days entries)</span></label>
+      <label style="color: #0b3c5d;"><strong>🔍 Advanced Register Search & Filters:</strong> <span style="font-size: 12px; color: #666; font-weight: normal;"> </span></label>
       <div class="quick-chips" id="quickChips">
         <button type="button" class="chip" data-q="pending" onclick="quickFilter('pending')">💰 Pending Only</button>
         <button type="button" class="chip" data-q="today" onclick="quickFilter('today')">📅 Today</button>
@@ -400,7 +400,7 @@
 
     <!-- Table List -->
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:25px;">
-      <h3 style="margin:0; color: #0b3c5d;">Saved Customer Register <span style="font-size:12px; font-weight:normal; color:#666;">(click any row to open its details)</span></h3>
+      <h3 style="margin:0; color: #0b3c5d;">Saved Customer Register <span style="font-size:12px; font-weight:normal; color:#666;"> </span></h3>
       <button type="button" class="chip" id="viewToggleBtn" onclick="toggleTableColumns()">Show All Columns</button>
     </div>
     <div class="table-container">
@@ -768,7 +768,7 @@
 
       <div id="dayPrevLine" style="display:none; font-size:13px; background:#fff8e6; border:1px dashed #d9a441; border-radius:6px; padding:6px 10px; margin-bottom:8px;"></div>
 
-      <p style="font-size:12px; color:#555; margin:6px 0 4px;"><b>Payments recorded on this day</b> (UPI is shown separately because it goes directly to bank):</p>
+      <p style="font-size:12px; color:#555; margin:6px 0 4px;"><b>Payments recorded on this day</b> </p>
       <div class="table-container" style="margin-top:0; max-height:260px; overflow-y:auto;">
         <table>
           <thead><tr><th>Customer</th><th>Type</th><th>Mode</th><th>Amount (₹)</th><th>Balance (₹)</th><th>Added By</th><th>Action</th></tr></thead>
@@ -2765,11 +2765,10 @@
   let expViewDate = '';
 
   // Har din ka hisab (seedha waterfall):
-  //   Aaj ka Total Payment (Cash + UPI, 1st/2nd/3rd... sab installment)
-  //   - UPI (bank me gaya)  - Fee expense  - L  - Other expense
-  //   = Aaj ka Bacha
-  //   Previous Balance (sirf pichle din ka bacha) + Aaj ka Bacha = Net Balance  -> yahi agle din ka Previous Balance banta hai.
-  // Pichle saare dino ka total dobara add nahi hota; sirf ek din pehle ka Net Balance aage jata hai.
+  //   Today income (Cash + UPI, 1st/2nd/3rd... sab installment)
+  //   - UPI  - Fee expense  - L  - Other expense
+  //   = Today rimaining Balance
+  //   Previous Balan + Today Balance = Net Balance  ->.
   function buildLedger() {
     const days = {};
     const get = d => days[d] || (days[d] = { total: 0, upi: 0, fee: 0, l: 0, other: 0 });
@@ -2810,7 +2809,7 @@
       const autoOpening = ovr ? ovr.amount : (prevRow ? prevRow.left : 0);
       const opening = autoOpening + (prevRow ? prevRow.prev : 0);
       const manual = prevByDate[date] || 0;
-      const left = d.total - d.upi - d.fee - d.l - d.other;      // Aaj ka Bacha (sirf aaj ki entries se)
+      const left = d.total - d.upi - d.fee - d.l - d.other;      // Today rimaining Balance
       const row = { date, opening, autoOpening, prev: manual, total: d.total, upi: d.upi, fee: d.fee, l: d.l, other: d.other, left,
         income: d.total, cashIncome: d.total - d.upi, cashExp: d.fee + d.l + d.other, otherExp: d.other };
       prevRow = row;
@@ -2968,7 +2967,7 @@
       pill('3) Fee', fmtINR(tFee), '#c0392b') + op('=') + pill('', signedINR(s2), '#333') + op('−') +
       pill('4) L', fmtINR(tL), '#c0392b') + op('=') + pill('', signedINR(s3), '#333') +
       (tOther ? op('−') + pill('Other Expense', fmtINR(tOther), '#c0392b') + op('=') : op('=')) +
-      pill('✅ Aaj ka Bacha', signedINR(todayLeft), todayLeft >= 0 ? '#1e7e34' : '#c0392b');
+      pill('✅ Today rimaining Balance', signedINR(todayLeft), todayLeft >= 0 ? '#1e7e34' : '#c0392b');
 
     // Previous Balance sirf aaj ke balance me judta hai (pichle saare dino ka total nahi)
     const prevLine = document.getElementById('dayPrevLine');
@@ -2983,7 +2982,7 @@
     if (window.expensesLoadError) {
       catLine.innerHTML = '';
     } else if (exp.length === 0) {
-      catLine.innerHTML = '<span style="color:#666;">💸 No expenses or UPI-to-account entries on this day.</span>';
+      catLine.innerHTML = '<span style="color:#666;">💸 No expenses or UPI</span>';
     } else {
       const byCat = {};
       exp.forEach(x => {
@@ -3006,7 +3005,7 @@
     const note = document.getElementById('ledgerNote');
     body.innerHTML = '';
     const ledger = buildLedger();
-    note.textContent = 'Har din: Total Payment − UPI − Fee − L − Other = Aaj ka Bacha. Previous Balance = pichle entry wale din ka bacha (Aaj ka Bacha), cumulative total nahi. Jis din entry nahi hoti, uska bacha agli entry wale din me aata hai. Day view me Previous Balance ko Edit / Del kar sakte hain.';
+    note.textContent = 'Har din: Total Payment − UPI − Fee − L − Other = Today rimaining Balance. Previous Balance = pichle entry wale din ka bacha (Aaj ka Bacha), cumulative total nahi. Jis din entry nahi hoti, uska bacha agli entry wale din me aata hai. Day view me Previous Balance ko Edit / Del kar sakte hain.';
 
     if (window.expensesLoadError) {
       body.innerHTML = `<tr><td colspan="9" style="color:#c00; text-align:center;">Could not load expenses: ${escapeHtml(window.expensesLoadError)}</td></tr>`;
