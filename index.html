@@ -790,10 +790,9 @@
     <!-- DAY-BY-DAY LEDGER -->
     <div style="border:2px solid #1e7e34; border-radius:10px; padding:12px; margin-bottom:16px; background:#f3fbf5;">
       <h3 style="margin:0 0 4px; color:#1e7e34;">📒 Day-by-Day Cash Ledger</h3>
-      <p id="ledgerNote" style="font-size:12px; color:#555; margin:0 0 8px;"></p>
       <div class="table-container" style="margin-top:0; max-height:300px; overflow-y:auto;">
         <table>
-          <thead><tr><th>Date</th><th>Total Payment (₹)</th><th>UPI (₹)</th><th>Fee (₹)</th><th>L (₹)</th><th>Other (₹)</th><th>Today remaining Balanc(₹)</th><th>Previous Balance (₹)</th><th>Action</th></tr></thead>
+          <thead><tr><th>Date</th><th>Total Payment (₹)</th><th>UPI (₹)</th><th>Fee (₹)</th><th>L (₹)</th><th>Other (₹)</th><th>Today remaining Balance (₹)</th><th>Previous Balance (₹)</th><th>Action</th></tr></thead>
           <tbody id="ledgerBody"></tbody>
         </table>
       </div>
@@ -2745,7 +2744,7 @@
     const ex = globalExpenses.find(x => x.id === id);
     if (!ex) {
       const autoUPI = getUPIExpenseRows().find(x => x.id === id);
-      if (autoUPI) alert('Yeh UPI bank-account entry customer payment se linked hai. Isse hatane ke liye customer ke payment record mein mode/amount edit karein.');
+      if (autoUPI) alert('This UPI bank-account entry is linked to a customer payment. To remove it, edit the mode/amount in that customer\'s payment record.');
       return;
     }
     if (!confirm(`Delete this expense?\n${formatDateToDMY(ex.date)} | ${ex.category} | ₹${ex.amount}`)) return;
@@ -2764,11 +2763,11 @@
   // ---------- LEDGER: Opening / Carry Forward + all payments - expenses - UPI to bank ----------
   let expViewDate = '';
 
-  // Har din ka hisab (seedha waterfall):
-  //   Today income (Cash + UPI, 1st/2nd/3rd... sab installment)
+  // Daily calculation:
+  //   Total payment of the day (Cash + UPI, all installments)
   //   - UPI  - Fee expense  - L  - Other expense
-  //   = Today rimaining Balance
-  //   Previous Balan + Today Balance = Net Balance  ->.
+  //   = Today remaining Balance
+  //   The Previous Balance of a day is only the remaining balance of the last day that had entries.
   function buildLedger() {
     const days = {};
     const get = d => days[d] || (days[d] = { total: 0, upi: 0, fee: 0, l: 0, other: 0 });
@@ -2794,14 +2793,14 @@
       else g.other += amt;
     });
 
-    // Haath se dala hua Previous Balance us date ke bache me judkar agle din jata hai.
+    // A Previous Balance added manually is carried to the next day together with that day's remaining balance.
     const prevByDate = {};
     globalPrevBalances.forEach(p => { if (p.date) { prevByDate[p.date] = (prevByDate[p.date] || 0) + p.amount; get(p.date); } });
 
     const allStarts = globalPrevBalances.map(p => p.date).concat(globalExpenses.map(x => x.date)).filter(Boolean).sort();
     const startDate = allStarts.length ? allStarts[0] : '';
 
-    // Previous Balance = sirf pichle entry wale din ka bacha (+ haath se dala hua), koi cumulative total nahi.
+    // Previous Balance = remaining balance of the last day with entries (+ manual entries), not a running total.
     let prevRow = null;
     const rows = !startDate ? [] : Object.keys(days).sort().filter(date => date >= startDate).map(date => {
       const d = days[date];
@@ -2809,7 +2808,7 @@
       const autoOpening = ovr ? ovr.amount : (prevRow ? prevRow.left : 0);
       const opening = autoOpening + (prevRow ? prevRow.prev : 0);
       const manual = prevByDate[date] || 0;
-      const left = d.total - d.upi - d.fee - d.l - d.other;      // Today rimaining Balance
+      const left = d.total - d.upi - d.fee - d.l - d.other;      // Today remaining Balance
       const row = { date, opening, autoOpening, prev: manual, total: d.total, upi: d.upi, fee: d.fee, l: d.l, other: d.other, left,
         income: d.total, cashIncome: d.total - d.upi, cashExp: d.fee + d.l + d.other, otherExp: d.other };
       prevRow = row;
@@ -2852,7 +2851,7 @@
     const dateInput = document.getElementById('expViewDate');
     if (document.activeElement !== dateInput) dateInput.value = isoToDDMMYYYY(day);
 
-    // Previous Balance for this day = what the last tracked day before it passes on (its Net Balance + any Previous Balance added for it)
+    // Previous Balance for this day = what the last tracked day before it passes on (its remaining balance + any manual Previous Balance added for it)
     const earlier = buildLedger().rows.filter(r => r.date < day).pop();
     const ovr = globalPrevOverrides[day];
     const autoPrev = ovr ? ovr.amount : (earlier ? earlier.left : 0);
@@ -2891,13 +2890,13 @@
       tr.appendChild(td);
       incBody.appendChild(tr);
     };
-    addPrevRow(ovr ? `${earlier ? escapeHtml(prevFrom) + ' ka bacha, ' : ''}edited` : (earlier ? `${escapeHtml(prevFrom)} ka bacha (automatic)` : 'pichle din ka kuch bacha nahi'), autoPrev, '-', td => {
+    addPrevRow(ovr ? `${earlier ? 'Remaining balance of ' + escapeHtml(prevFrom) + ' ' : ''}(edited)` : (earlier ? `Remaining balance of ${escapeHtml(prevFrom)} (automatic)` : 'Nothing left from the previous day'), autoPrev, '-', td => {
       td.appendChild(makeBtn('Edit', 'btn-sm btn-edit', () => editAutoPrev(day, autoPrev)));
       td.appendChild(makeBtn('Del', 'close-modal', () => setAutoPrev(day, 0)));
       td.lastChild.style.padding = '3px 8px';
       if (ovr) td.appendChild(makeBtn('Reset', 'btn-sm btn-details', () => resetAutoPrev(day)));
     });
-    manualPrev.forEach(x => addPrevRow(`from ${escapeHtml(prevFrom)} (added manually)${x.note ? ' — ' + escapeHtml(x.note) : ''}`, x.amount, x.addedBy || '-', td => {
+    manualPrev.forEach(x => addPrevRow(`From ${escapeHtml(prevFrom)} (added manually)${x.note ? ' — ' + escapeHtml(x.note) : ''}`, x.amount, x.addedBy || '-', td => {
       td.appendChild(makeBtn('Edit', 'btn-sm btn-edit', () => editPreviousBalance(x.id)));
       td.appendChild(makeBtn('Del', 'close-modal', () => deletePreviousBalance(x.id)));
       td.lastChild.style.padding = '3px 8px';
@@ -2948,34 +2947,34 @@
       expBody.appendChild(tr);
     });
 
-    const tInc = inc.reduce((a, x) => a + x.amount, 0);                       // aaj ka total payment (cash + UPI)
+    const tInc = inc.reduce((a, x) => a + x.amount, 0);                       // total payment today (cash + UPI)
     const tUPI = inc.filter(x => String(x.mode).toUpperCase() === 'UPI').reduce((a, x) => a + x.amount, 0);
     const realExp = exp.filter(x => !x.isAutoUPI);
     const tFee = realExp.filter(x => x.category === 'Learning Fee' || x.category === 'Permanent Fee').reduce((a, x) => a + x.amount, 0);
     const tL = realExp.filter(x => x.category === 'L').reduce((a, x) => a + x.amount, 0);
     const tOther = realExp.filter(x => x.category !== 'L' && x.category !== 'Learning Fee' && x.category !== 'Permanent Fee').reduce((a, x) => a + x.amount, 0);
-    const tExp = exp.reduce((a, x) => a + x.amount, 0);          // category line ke liye (UPI sahit)
-    const s1 = tInc - tUPI;          // UPI ke baad
-    const s2 = s1 - tFee;            // Fee ke baad
-    const s3 = s2 - tL;              // L ke baad
-    const todayLeft = s3 - tOther;   // Aaj ka Bacha
+    const tExp = exp.reduce((a, x) => a + x.amount, 0);          // for the category line (including UPI)
+    const s1 = tInc - tUPI;          // after UPI
+    const s2 = s1 - tFee;            // after Fee
+    const s3 = s2 - tL;              // after L
+    const todayLeft = s3 - tOther;   // Today remaining Balance
     const op = t => `<b style="color:#555;">${t}</b>`;
     const pill = (label, val, color) => `<span style="background:#fff; border:1px solid #ddd; border-radius:6px; padding:3px 8px;">${label}: <b style="color:${color};">${val}</b></span>`;
     document.getElementById('todayTotals').innerHTML =
-      pill('1) Aaj ka Total Payment', fmtINR(tInc), '#1e7e34') + op('−') +
-      pill('2) UPI', fmtINR(tUPI), '#6f42c1') + op('=') + pill('', signedINR(s1), '#333') + op('−') +
-      pill('3) Fee', fmtINR(tFee), '#c0392b') + op('=') + pill('', signedINR(s2), '#333') + op('−') +
-      pill('4) L', fmtINR(tL), '#c0392b') + op('=') + pill('', signedINR(s3), '#333') +
+      pill('1) Total Payment today', fmtINR(tInc), '#1e7e34') + op('−') +
+      pill('2) UPI', fmtINR(tUPI), '#6f42c1') + op('=') + pill('Left', signedINR(s1), '#333') + op('−') +
+      pill('3) Fee', fmtINR(tFee), '#c0392b') + op('=') + pill('Left', signedINR(s2), '#333') + op('−') +
+      pill('4) L', fmtINR(tL), '#c0392b') + op('=') + pill('Left', signedINR(s3), '#333') +
       (tOther ? op('−') + pill('Other Expense', fmtINR(tOther), '#c0392b') + op('=') : op('=')) +
-      pill('✅ Today rimaining Balance', signedINR(todayLeft), todayLeft >= 0 ? '#1e7e34' : '#c0392b');
+      pill('✅ Today remaining Balance', signedINR(todayLeft), todayLeft >= 0 ? '#1e7e34' : '#c0392b');
 
-    // Previous Balance sirf aaj ke balance me judta hai (pichle saare dino ka total nahi)
+    // Previous Balance (only the last entry day's remaining balance)
     const prevLine = document.getElementById('dayPrevLine');
     prevLine.style.display = 'block';
     prevLine.innerHTML =
-      `💼 <b>Previous Balance${earlier ? ' (' + escapeHtml(prevFrom) + ' ka bacha)' : ''}:</b> <b style="color:#8a5a00;">${signedINR(carriedIn)}</b>` +
-      (manualSum ? ` <small style="color:#777;">(${signedINR(autoPrev)} automatic + ${fmtINR(manualSum)} haath se dala)</small>` : '') +
-      ` &nbsp;|&nbsp; Aaj ka Bacha: <b style="color:${todayLeft >= 0 ? '#1e7e34' : '#c0392b'};">${signedINR(todayLeft)}</b>`;
+      `💼 <b>Previous Balance${earlier ? ' (' + escapeHtml(prevFrom) + ')' : ''}:</b> <b style="color:#8a5a00;">${signedINR(carriedIn)}</b>` +
+      (manualSum ? ` <small style="color:#777;">(${signedINR(autoPrev)} automatic + ${fmtINR(manualSum)} added manually)</small>` : '') +
+      ` &nbsp;|&nbsp; Today remaining Balance: <b style="color:${todayLeft >= 0 ? '#1e7e34' : '#c0392b'};">${signedINR(todayLeft)}</b>`;
 
     // Where the money went on this day: expenses grouped by category
     const catLine = document.getElementById('dayCategoryLine');
@@ -3002,10 +3001,8 @@
 
   function renderLedger() {
     const body = document.getElementById('ledgerBody');
-    const note = document.getElementById('ledgerNote');
     body.innerHTML = '';
     const ledger = buildLedger();
-    note.textContent = 'Har din: Total Payment − UPI − Fee − L − Other = Today rimaining Balance. Previous Balance = pichle entry wale din ka bacha (Aaj ka Bacha), cumulative total nahi. Jis din entry nahi hoti, uska bacha agli entry wale din me aata hai. Day view me Previous Balance ko Edit / Del kar sakte hain.';
 
     if (window.expensesLoadError) {
       body.innerHTML = `<tr><td colspan="9" style="color:#c00; text-align:center;">Could not load expenses: ${escapeHtml(window.expensesLoadError)}</td></tr>`;
@@ -3106,7 +3103,7 @@
     upsertPrevOverride(day, amt, `Automatic Previous Balance changed from ₹${current} to ₹${amt}`);
   }
   function setAutoPrev(day, amt) {
-    if (!confirm('Automatic Previous Balance hata kar ₹' + amt + ' kar dein?')) return;
+    if (!confirm('Remove the automatic Previous Balance and set it to ₹' + amt + '?')) return;
     upsertPrevOverride(day, amt, `Automatic Previous Balance set to ₹${amt}`);
   }
   function resetAutoPrev(day) {
@@ -3210,7 +3207,7 @@
     const ym = document.getElementById('expMonth').value;
     if (!/^\d{4}-\d{2}$/.test(ym)) { alert("Please choose a month."); return; }
     const data = buildMonthlyData(ym);
-    const aoa = [[data.title], [], ['Date', 'Total Payment', 'UPI', 'Fee', 'L', 'Other', 'Aaj ka Bacha']]
+    const aoa = [[data.title], [], ['Date', 'Total Payment', 'UPI', 'Fee', 'L', 'Other', 'Today remaining Balance']]
       .concat(data.rows.map(r => [r.label, r.total, r.upi, r.fee, r.l, r.other, r.left]))
       .concat([['Total', data.sum.total, data.sum.upi, data.sum.fee, data.sum.l, data.sum.other, data.sum.left]]);
     const doExport = () => {
