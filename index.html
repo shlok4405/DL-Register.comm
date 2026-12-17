@@ -792,7 +792,7 @@
       <h3 style="margin:0 0 4px; color:#1e7e34;">📒 Day-by-Day Cash Ledger</h3>
       <div class="table-container" style="margin-top:0; max-height:300px; overflow-y:auto;">
         <table>
-          <thead><tr><th>Date</th><th>Total Payment (₹)</th><th>UPI (₹)</th><th>Fee (₹)</th><th>L (₹)</th><th>Other (₹)</th><th>Today remaining Balance (₹)</th><th>Previous Balance (₹)</th><th>Action</th></tr></thead>
+          <thead><tr><th>Date</th><th>Total Payment (₹)</th><th>UPI (₹)</th><th>Fee (₹)</th><th>L (₹)</th><th>Other (₹)</th><th>Today remaining Balance (₹)</th><th>Previous Balance (₹)</th><th>Total remaining Balance (₹)</th><th>Action</th></tr></thead>
           <tbody id="ledgerBody"></tbody>
         </table>
       </div>
@@ -806,7 +806,7 @@
     </div>
     <div class="table-container" style="max-height:420px; overflow-y:auto; margin-top:0;">
       <table>
-        <thead><tr><th>Date</th><th>Total Payment</th><th>UPI</th><th>Fee</th><th>L</th><th>Other</th><th>Today remaining Balance</th></tr></thead>
+        <thead><tr><th>Date</th><th>Total Payment</th><th>UPI</th><th>Fee</th><th>L</th><th>Other</th><th>Total remaining Balance</th></tr></thead>
         <tbody id="monthlySheetBody"></tbody>
       </table>
     </div>
@@ -2766,7 +2766,8 @@
   // Daily calculation:
   //   Total payment of the day (Cash + UPI, all installments)
   //   - UPI  - Fee expense  - L  - Other expense
-  //   = Today remaining Balance
+  //   Today remaining Balance = Total Payment today - UPI - Fee - L - Other
+  //   Total remaining Balance = Previous Balance (yesterday's Total remaining) + Today remaining Balance
   //   The Previous Balance of a day is only the remaining balance of the last day that had entries.
   function buildLedger() {
     const days = {};
@@ -2805,11 +2806,12 @@
     const rows = !startDate ? [] : Object.keys(days).sort().filter(date => date >= startDate).map(date => {
       const d = days[date];
       const ovr = globalPrevOverrides[date];
-      const autoOpening = ovr ? ovr.amount : (prevRow ? prevRow.left : 0);
+      const autoOpening = ovr ? ovr.amount : (prevRow ? prevRow.remaining : 0);
       const opening = autoOpening + (prevRow ? prevRow.prev : 0);
       const manual = prevByDate[date] || 0;
-      const left = d.total - d.upi - d.fee - d.l - d.other;      // Today remaining Balance
-      const row = { date, opening, autoOpening, prev: manual, total: d.total, upi: d.upi, fee: d.fee, l: d.l, other: d.other, left,
+      const left = d.total - d.upi - d.fee - d.l - d.other;      // today's payment minus today's deductions
+      const remaining = opening + left;                          // Total remaining Balance = Previous Balance + Today remaining Balance
+      const row = { date, opening, autoOpening, prev: manual, total: d.total, upi: d.upi, fee: d.fee, l: d.l, other: d.other, left, remaining,
         income: d.total, cashIncome: d.total - d.upi, cashExp: d.fee + d.l + d.other, otherExp: d.other };
       prevRow = row;
       return row;
@@ -2854,7 +2856,7 @@
     // Previous Balance for this day = what the last tracked day before it passes on (its remaining balance + any manual Previous Balance added for it)
     const earlier = buildLedger().rows.filter(r => r.date < day).pop();
     const ovr = globalPrevOverrides[day];
-    const autoPrev = ovr ? ovr.amount : (earlier ? earlier.left : 0);
+    const autoPrev = ovr ? ovr.amount : (earlier ? earlier.remaining : 0);
     const manualPrev = earlier ? globalPrevBalances.filter(x => x.date === earlier.date) : [];
     const manualSum = manualPrev.reduce((a, x) => a + x.amount, 0);
     const carriedIn = autoPrev + manualSum;
@@ -2957,7 +2959,8 @@
     const s1 = tInc - tUPI;          // after UPI
     const s2 = s1 - tFee;            // after Fee
     const s3 = s2 - tL;              // after L
-    const todayLeft = s3 - tOther;   // Today remaining Balance
+    const todayLeft = s3 - tOther;   // Today remaining Balance (today's entries only)
+    const totalLeft = carriedIn + todayLeft;   // Total remaining Balance = Previous Balance + Today remaining Balance
     const op = t => `<b style="color:#555;">${t}</b>`;
     const pill = (label, val, color) => `<span style="background:#fff; border:1px solid #ddd; border-radius:6px; padding:3px 8px;">${label}: <b style="color:${color};">${val}</b></span>`;
     document.getElementById('todayTotals').innerHTML =
@@ -2966,7 +2969,9 @@
       pill('3) Fee', fmtINR(tFee), '#c0392b') + op('=') + pill('Left', signedINR(s2), '#333') + op('−') +
       pill('4) L', fmtINR(tL), '#c0392b') + op('=') + pill('Left', signedINR(s3), '#333') +
       (tOther ? op('−') + pill('Other Expense', fmtINR(tOther), '#c0392b') + op('=') : op('=')) +
-      pill('✅ Today remaining Balance', signedINR(todayLeft), todayLeft >= 0 ? '#1e7e34' : '#c0392b');
+      pill('Today remaining Balance', signedINR(todayLeft), todayLeft >= 0 ? '#1e7e34' : '#c0392b') + op('+') +
+      pill('Previous Balance', signedINR(carriedIn), '#8a5a00') + op('=') +
+      pill('✅ Total remaining Balance', signedINR(totalLeft), totalLeft >= 0 ? '#1e7e34' : '#c0392b');
 
     // Previous Balance (only the last entry day's remaining balance)
     const prevLine = document.getElementById('dayPrevLine');
@@ -2974,7 +2979,8 @@
     prevLine.innerHTML =
       `💼 <b>Previous Balance${earlier ? ' (' + escapeHtml(prevFrom) + ')' : ''}:</b> <b style="color:#8a5a00;">${signedINR(carriedIn)}</b>` +
       (manualSum ? ` <small style="color:#777;">(${signedINR(autoPrev)} automatic + ${fmtINR(manualSum)} added manually)</small>` : '') +
-      ` &nbsp;|&nbsp; Today remaining Balance: <b style="color:${todayLeft >= 0 ? '#1e7e34' : '#c0392b'};">${signedINR(todayLeft)}</b>`;
+      ` &nbsp;|&nbsp; Today remaining Balance: <b style="color:${todayLeft >= 0 ? '#1e7e34' : '#c0392b'};">${signedINR(todayLeft)}</b>` +
+      ` &nbsp;|&nbsp; Total remaining Balance: <b style="color:${totalLeft >= 0 ? '#1e7e34' : '#c0392b'};">${signedINR(totalLeft)}</b>`;
 
     // Where the money went on this day: expenses grouped by category
     const catLine = document.getElementById('dayCategoryLine');
@@ -3005,11 +3011,11 @@
     const ledger = buildLedger();
 
     if (window.expensesLoadError) {
-      body.innerHTML = `<tr><td colspan="9" style="color:#c00; text-align:center;">Could not load expenses: ${escapeHtml(window.expensesLoadError)}</td></tr>`;
+      body.innerHTML = `<tr><td colspan="10" style="color:#c00; text-align:center;">Could not load expenses: ${escapeHtml(window.expensesLoadError)}</td></tr>`;
       return;
     }
     if (ledger.rows.length === 0) {
-      body.innerHTML = `<tr><td colspan="9" style="text-align:center; color:#666;">No entries yet.</td></tr>`;
+      body.innerHTML = `<tr><td colspan="10" style="text-align:center; color:#666;">No entries yet.</td></tr>`;
       return;
     }
     ledger.rows.slice().reverse().forEach(r => {
@@ -3022,7 +3028,8 @@
         <td style="color:#c0392b;">${fmtINR(r.l)}</td>
         <td style="color:#c0392b;">${fmtINR(r.other)}</td>
         <td style="font-weight:bold;">${signedINR(r.left)}</td>
-        <td style="color:#8a5a00;">${signedINR(r.opening)}</td>`;
+        <td style="color:#8a5a00;">${signedINR(r.opening)}</td>
+        <td style="font-weight:bold; color:${r.remaining >= 0 ? '#1e7e34' : '#c0392b'};">${signedINR(r.remaining)}</td>`;
       const td = document.createElement('td');
       td.appendChild(makeBtn('Open', 'btn-sm btn-details', () => {
         setExpViewDate(r.date);
@@ -3169,13 +3176,17 @@
     });
 
     const sum = { total: 0, upi: 0, fee: 0, l: 0, other: 0, left: 0 };
+    const ledgerRows = buildLedger().rows;
+    // Total remaining Balance of a day = that of the last ledger day on or before it
+    const remainingOn = iso => { let v = 0; ledgerRows.forEach(r => { if (r.date <= iso) v = r.remaining; }); return v; };
     const rows = [];
     for (let d = 1; d <= daysInMonth; d++) {
       const iso = `${ym}-${String(d).padStart(2, '0')}`;
       const g = day[iso] || { total: 0, upi: 0, fee: 0, l: 0, other: 0 };
       Object.keys(sum).forEach(k => { if (k !== 'left') sum[k] += g[k]; });
-      sum.left += g.total - g.upi - g.fee - g.l - g.other;
-      rows.push({ iso: iso, label: formatDateToDMY(iso), total: g.total, upi: g.upi, fee: g.fee, l: g.l, other: g.other, left: g.total - g.upi - g.fee - g.l - g.other });
+      const rem = remainingOn(iso);
+      sum.left = rem;   // the Total row shows the remaining balance at the end of the month
+      rows.push({ iso: iso, label: formatDateToDMY(iso), total: g.total, upi: g.upi, fee: g.fee, l: g.l, other: g.other, left: rem });
     }
     const monthName = new Date(y, m - 1, 1).toLocaleString('en-US', { month: 'long' });
     return { title: `${monthName} ${y}`, rows: rows, sum: sum };
@@ -3207,7 +3218,7 @@
     const ym = document.getElementById('expMonth').value;
     if (!/^\d{4}-\d{2}$/.test(ym)) { alert("Please choose a month."); return; }
     const data = buildMonthlyData(ym);
-    const aoa = [[data.title], [], ['Date', 'Total Payment', 'UPI', 'Fee', 'L', 'Other', 'Today remaining Balance']]
+    const aoa = [[data.title], [], ['Date', 'Total Payment', 'UPI', 'Fee', 'L', 'Other', 'Total remaining Balance']]
       .concat(data.rows.map(r => [r.label, r.total, r.upi, r.fee, r.l, r.other, r.left]))
       .concat([['Total', data.sum.total, data.sum.upi, data.sum.fee, data.sum.l, data.sum.other, data.sum.left]]);
     const doExport = () => {
